@@ -1,24 +1,22 @@
-// @description Completes and tracks Discord quests on desktop and mobile, with Orb-aware sorting, progress, ETAs and a quest board.
+// @description ทำเควสต์ Discord และติดตามความคืบหน้าบนเดสก์ท็อปและมือถือ พร้อมการจัดเรียงตาม Orb, ความคืบหน้า, ETA และกระดานเควสต์
 // @version 3.2.0
-// @author pyoid, Toxin.Zero (based on Equicord's Questify by Etorix)
+// @author pyoid, Toxin.Zero (อ้างอิงจาก Questify ของ Equicord โดย Etorix)
 // @permissions discord http
 // @enabled false
 
-// Quest tracking uses read-only requests and remains available while automation
-// is locked. Progress automation and automated reward claims stay disabled
-// until you explicitly enable the account-risk acknowledgement.
+// การติดตามเควสต์ใช้คำขอแบบอ่านอย่างเดียวและยังใช้งานได้ขณะล็อกระบบอัตโนมัติ
+// ระบบอัตโนมัติด้านความคืบหน้าและการรับรางวัลอัตโนมัติจะถูกปิดไว้
+// จนกว่าคุณจะยอมรับความเสี่ยงของบัญชีอย่างชัดเจน
+
+// สิทธิ์การใช้งาน:
+//   discord  อ่านข้อมูลเควสต์และส่งคำสั่งดำเนินการเควสต์ผ่านเซสชันไคลเอนต์ Discord ที่ยืนยันตัวตนแล้ว
+//   http     จำเป็นเฉพาะเควสต์ประเภท activity-achievement ความคืบหน้าจะถูกรายงาน
+//            ไปยังเซิร์ฟเวอร์ของกิจกรรมนั้นที่ <numeric app id>.discordsays.com
+//            App ID และเส้นทาง endpoint จะถูกตรวจสอบก่อนทุกคำขอ ไม่มีการใช้โฮสต์อื่นโดยพลการ
 //
-// Permissions:
-//   discord  Reads quest data and submits quest operations through the
-//            authenticated Discord client session.
-//   http     Needed only for activity-achievement quests. Their progress is
-//            reported to the activity's own server at
-//            <numeric app id>.discordsays.com. The app ID and endpoint path
-//            are validated before each request; no arbitrary hosts are used.
-//
-// RISK: Discord may warn or action accounts that complete quests with plugins
-// or scripts. Automated quest operations can violate Discord's rules. Use this
-// plugin at your own risk; the automation acknowledgement is off by default.
+// ความเสี่ยง: Discord อาจเตือนหรือดำเนินการกับบัญชีที่ทำเควสต์ด้วยปลั๊กอิน
+// หรือสคริปต์ การดำเนินการเควสต์อัตโนมัติอาจละเมิดกฎของ Discord
+// ใช้ปลั๊กอินนี้ด้วยความเสี่ยงของคุณเอง การยอมรับระบบอัตโนมัติปิดอยู่โดยค่าเริ่มต้น
 
 "use strict";
 
@@ -52,13 +50,13 @@ const TASK_ORDER = [
   "STREAM_ON_DESKTOP",
 ];
 const KIND_LABEL = {
-  video: "🎬 Video",
-  play: "🎮 Game",
-  activity: "🕹️ Activity",
-  stream: "📡 Stream",
-  unsupported: "❓ Other",
+  video: "🎬 วิดีโอ",
+  play: "🎮 เกม",
+  activity: "🕹️ กิจกรรม",
+  stream: "📡 สตรีม",
+  unsupported: "❓ อื่นๆ",
 };
-const TYPE_SETTING = { video: "Video", play: "Games", activity: "Activities" };
+const TYPE_SETTING = { video: "วิดีโอ", play: "เกม", activity: "กิจกรรม" };
 const CARD_ICON = {
   running: "▶️",
   queued: "⏳",
@@ -79,21 +77,21 @@ const ACTIVITY_PATHS = new Set([
 const log = phoenix.log;
 const ui = phoenix.ui;
 
-// Settings
+// การตั้งค่า
 
 const S = phoenix.settings.define({
   risk: {
     type: "notice",
     variant: "danger",
-    title: "Account risk",
+    title: "ความเสี่ยงของบัญชี",
     description:
-      "Discord may warn or action accounts for automated quest completion. " +
-      "Quest tracking works while locked; progress automation and automated claims require the acknowledgement below.",
+      "Discord อาจเตือนหรือดำเนินการกับบัญชีที่ทำเควสต์อัตโนมัติ " +
+      "การติดตามเควสต์ยังทำงานได้ขณะล็อก ระบบอัตโนมัติด้านความคืบหน้าและการรับรางวัลอัตโนมัติต้องยอมรับข้อตกลงด้านล่างก่อน",
   },
   unlocked: {
     type: "switch",
-    title: "I understand the risk — Enable automation",
-    description: "Off: Questify tracks quests using read-only requests. On: configured quest automation and optional automatic claims may run.",
+    title: "ฉันเข้าใจความเสี่ยง — เปิดใช้งานระบบอัตโนมัติ",
+    description: "ปิด: Questify ติดตามเควสต์ด้วยคำขอแบบอ่านอย่างเดียว เปิด: ระบบอัตโนมัติของเควสต์และการรับรางวัลอัตโนมัติอาจทำงาน",
     default: false,
     onChange(value) {
       if (value) {
@@ -106,8 +104,8 @@ const S = phoenix.settings.define({
   },
   autoComplete: {
     type: "switch",
-    title: "Auto-complete eligible quests",
-    description: "Automatically queue eligible quests when they appear. Turn off to start quests manually from the board.",
+    title: "ทำเควสต์ที่เข้าเกณฑ์อัตโนมัติ",
+    description: "เพิ่มเควสต์ที่เข้าเกณฑ์เข้าคิวอัตโนมัติเมื่อปรากฏ ปิดเพื่อเริ่มเควสต์ด้วยตนเองจากกระดาน",
     default: true,
     onChange(value) {
       if (!value) pauseQueuedForManualMode();
@@ -116,32 +114,32 @@ const S = phoenix.settings.define({
   },
   autoEnroll: {
     type: "switch",
-    title: "Auto-accept quests",
-    description: "Accept eligible quests that have not been enrolled yet.",
+    title: "รับเควสต์อัตโนมัติ",
+    description: "รับเควสต์ที่เข้าเกณฑ์ที่ยังไม่ได้ลงทะเบียน",
     default: false,
     onChange() { reingest(); },
   },
   types: {
     type: "multiselect",
-    title: "Quest types",
-    description: "Video is the most reliable type. Game quests may only count when the game is actually running and Discord supports the device. Activity achievements temporarily authorize the activity app and then remove that authorization. Stream quests require a real Go Live session with a viewer.",
+    title: "ประเภทเควสต์",
+    description: "วิดีโอเป็นประเภทที่เชื่อถือได้มากที่สุด เควสต์เกมอาจนับเฉพาะเมื่อเกมกำลังทำงานจริงและ Discord รองรับอุปกรณ์นั้น เควสต์กิจกรรมจะอนุญาตแอปกิจกรรมชั่วคราวแล้วลบสิทธิ์นั้นออก เควสต์สตรีมต้องใช้เซสชัน Go Live จริงที่มีผู้ชม",
     options: [
-      { value: "video", label: "Video" },
-      { value: "play", label: "Games (desktop and console)" },
-      { value: "activity", label: "Activities" },
+      { value: "video", label: "วิดีโอ" },
+      { value: "play", label: "เกม (เดสก์ท็อปและคอนโซล)" },
+      { value: "activity", label: "กิจกรรม" },
     ],
     default: ["video"],
     onChange() { reingest(); },
   },
   rewards: {
     type: "multiselect",
-    title: "Reward filter",
-    description: "Only auto-queue quests with these reward types. Select none to allow every reward type.",
+    title: "ตัวกรองรางวัล",
+    description: "เพิ่มเฉพาะเควสต์ที่มีรางวัลประเภทเหล่านี้เข้าคิวอัตโนมัติ ไม่เลือกเพื่ออนุญาตรางวัลทุกประเภท",
     options: [
       { value: "4", label: "Orbs" },
-      { value: "3", label: "Collectibles" },
-      { value: "2", label: "In-game items" },
-      { value: "1", label: "Codes" },
+      { value: "3", label: "ของสะสม" },
+      { value: "2", label: "ไอเทมในเกม" },
+      { value: "1", label: "โค้ด" },
       { value: "5", label: "Nitro trials" },
     ],
     default: ["4", "3", "2", "1", "5"],
@@ -149,11 +147,11 @@ const S = phoenix.settings.define({
   },
   questSort: {
     type: "select",
-    title: "Quest list priority",
-    description: "Time priority sorts by earliest expiry. Orb Value puts the highest Orb rewards first; ties and quests without Orbs are sorted by expiry.",
+    title: "ลำดับความสำคัญของรายการเควสต์",
+    description: "เวลาจัดเรียงตามวันหมดอายุที่เร็วที่สุด Orb Value จัดเรียงตามรางวัล Orb สูงสุดก่อน รายการที่เท่ากันและเควสต์ที่ไม่มี Orb จะจัดเรียงตามวันหมดอายุ",
     options: [
-      { value: "time", label: "Time priority" },
-      { value: "orbs", label: "Orb Value" },
+      { value: "time", label: "เวลาก่อน" },
+      { value: "orbs", label: "มูลค่า Orb" },
     ],
     default: "time",
     onChange() {
@@ -164,63 +162,63 @@ const S = phoenix.settings.define({
   },
   videoPace: {
     type: "select",
-    title: "Video pace",
-    description: "Real-time reports progress conservatively. Catch up uses available elapsed time for quests already accepted.",
+    title: "จังหวะวิดีโอ",
+    description: "เรียลไทม์รายงานความคืบหน้าอย่างระมัดระวัง Catch up ใช้เวลาที่ผ่านไปสำหรับเควสต์ที่รับแล้ว",
     options: [
-      { value: "real", label: "Real-time" },
-      { value: "catchup", label: "Catch up" },
+      { value: "real", label: "เรียลไทม์" },
+      { value: "catchup", label: "ตามให้ทัน" },
     ],
     default: "real",
   },
   claim: {
     type: "switch",
-    title: "Claim rewards automatically",
-    description: "Attempt to claim a quest after Discord confirms it is completed. Captchas must be handled in Discord.",
+    title: "รับรางวัลอัตโนมัติ",
+    description: "พยายามรับเควสต์หลังจาก Discord ยืนยันว่าเสร็จสิ้น ต้องจัดการ captcha ใน Discord",
     default: false,
     onChange() { reingest(); },
   },
   showClaimed: {
     type: "switch",
-    title: "Show claimed quests",
-    description: "Include quests Discord reports as already claimed in the board.",
+    title: "แสดงเควสต์ที่รับแล้ว",
+    description: "รวมเควสต์ที่ Discord รายงานว่ารับแล้วในกระดาน",
     default: false,
     onChange() { redraw(); },
   },
   scanEvery: {
     type: "number",
-    title: "Automatic quest refresh (minutes)",
-    description: "0 disables periodic automatic refresh. Values from 5 to 360 are supported. Discord's own Quests response hook remains active.",
+    title: "รีเฟรชเควสต์อัตโนมัติ (นาที)",
+    description: "0 ปิดการรีเฟรชอัตโนมัติเป็นระยะ รองรับค่าตั้งแต่ 5 ถึง 360 hook การตอบกลับ Quests ของ Discord ยังทำงานอยู่",
     default: 30,
     onChange() { restartBackground(); },
   },
   headerButton: {
     type: "switch",
-    title: "Quests button in the chat header",
-    description: "Opens the quest board. Green while a quest runs and gold when there are rewards to claim.",
+    title: "ปุ่ม Quests ในส่วนหัวแชท",
+    description: "เปิดกระดานเควสต์ สีเขียวขณะมีเควสต์ทำงาน และสีทองเมื่อมีรางวัลให้รับ",
     default: true,
     onChange() { mountHeaderButton(); },
   },
   nowPlaying: {
     type: "switch",
-    title: "Now-playing panel (desktop)",
-    description: "Shows the active quest, its progress and a Stop shortcut above the account row.",
+    title: "แผงกำลังเล่น (เดสก์ท็อป)",
+    description: "แสดงเควสต์ที่กำลังทำงาน ความคืบหน้า และทางลัดหยุดเหนือแถวบัญชี",
     default: true,
     onChange() { paintNowPlaying(true); },
   },
   notifications: {
     type: "switch",
-    title: "Notifications",
-    description: "Notify when quests appear, complete, fail or need manual attention.",
+    title: "การแจ้งเตือน",
+    description: "แจ้งเตือนเมื่อเควสต์ปรากฏ เสร็จสิ้น ล้มเหลว หรือต้องการความสนใจจากคุณ",
     default: true,
   },
   board: {
     type: "button",
-    title: "Open quest board",
+    title: "เปิดกระดานเควสต์",
     onPress() { openBoard(); },
   },
 });
 
-// State
+// สถานะ
 
 let generation = 0;
 let userId = null;
@@ -248,7 +246,7 @@ let responseHandle = null;
 let backgroundGeneration = 0;
 let lastPaint = 0;
 
-// Defensive helpers
+// ตัวช่วยป้องกันข้อผิดพลาด
 
 function isObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -286,7 +284,7 @@ function questId(quest) {
 function questName(quest) {
   const config = asObject(quest && quest.config);
   const messages = asObject(config.messages);
-  return safeText(messages.quest_name, questId(quest) || "Unnamed quest");
+  return safeText(messages.quest_name, questId(quest) || "เควสต์ไม่มีชื่อ");
 }
 
 function userStatus(quest) {
@@ -347,10 +345,10 @@ function formatDuration(seconds) {
   const days = Math.floor(value / 86400);
   const hours = Math.floor((value % 86400) / 3600);
   const minutes = Math.floor((value % 3600) / 60);
-  if (days > 0) return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
-  if (hours > 0) return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
-  if (minutes > 0) return `${minutes}m`;
-  return `${value}s`;
+  if (days > 0) return hours > 0 ? `${days}วัน ${hours}ชม.` : `${days}วัน`;
+  if (hours > 0) return minutes > 0 ? `${hours}ชม. ${minutes}นาที` : `${hours}ชม.`;
+  if (minutes > 0) return `${minutes}นาที`;
+  return `${value}วิ`;
 }
 
 function clock(seconds) {
@@ -371,13 +369,13 @@ function progressBar(entry, width = 12) {
 
 function formatElapsedLabel(quest) {
   const deadline = expiryMs(quest);
-  if (!Number.isFinite(deadline)) return "Expiry: not provided";
+  if (!Number.isFinite(deadline)) return "วันหมดอายุ: ไม่ระบุ";
   const secondsLeft = Math.floor((deadline - Date.now()) / 1000);
-  if (secondsLeft <= 0) return "Expired";
-  return `Ends in ${formatDuration(secondsLeft)}`;
+  if (secondsLeft <= 0) return "หมดอายุแล้ว";
+  return `สิ้นสุดใน ${formatDuration(secondsLeft)}`;
 }
 
-// Per-account storage and Orb sorting
+// การจัดเก็บต่อบัญชีและการจัดเรียง Orb
 
 function storageKey(name) {
   return `${name}:${userId || "unassigned"}`;
@@ -456,8 +454,8 @@ function compareExpiry(left, right) {
   return compareText(questName(left), questName(right)) || compareText(questId(left), questId(right));
 }
 
-// Orb Value: paid-Orb quests first, descending payout; ties use expiry.
-// Zero-Orb quests always follow and are sorted by expiry.
+// Orb Value: เควสต์ที่จ่าย Orb ก่อน เรียงจากมากไปน้อย รายการที่เท่ากันใช้วันหมดอายุ
+// เควสต์ที่ไม่มี Orb จะอยู่หลังสุดและจัดเรียงตามวันหมดอายุ
 
 function compareQuestPriority(left, right) {
   if (S.questSort === "orbs") {
@@ -471,10 +469,10 @@ function compareQuestPriority(left, right) {
 }
 
 function sortLabel() {
-  return S.questSort === "orbs" ? "Orb Value" : "Time priority";
+  return S.questSort === "orbs" ? "มูลค่า Orb" : "เวลาก่อน";
 }
 
-// Account/session guards
+// การป้องกันบัญชี/เซสชัน
 
 class Stopped extends Error {}
 class Permanent extends Error {}
@@ -562,10 +560,10 @@ function listOwner(quests) {
 
 function haltForAuth(path) {
   if (halted) return;
-  halted = "Stopped after Discord answered 401 (unauthorized). Press Refresh or Start to try again.";
+  halted = "หยุดหลัง Discord ตอบ 401 (ไม่ได้รับอนุญาต) กด Refresh หรือ Start เพื่อลองอีกครั้ง";
   log.error(TAG, `401 on ${path}; halting all quest automation`);
   stopAll("401");
-  say("Quest automation stopped", "Discord answered 401 (unauthorized). Nothing more is sent until you press Refresh or Start.");
+  say("หยุดระบบอัตโนมัติเควสต์", "Discord ตอบ 401 (ไม่ได้รับอนุญาต) จะไม่มีการส่งอะไรอีกจนกว่าคุณจะกด Refresh หรือ Start");
 }
 
 function resume() {
@@ -575,7 +573,7 @@ function resume() {
   }
 }
 
-// Discord API wrapper
+// ตัวห่อ Discord API
 
 async function api(method, path, body, operation, options = {}) {
   const attempts = Math.max(1, Math.min(6, Math.floor(safeNumber(options.attempts, method === "GET" ? 3 : 1))));
@@ -664,7 +662,7 @@ const get = (path, operation, options) => api("GET", path, null, operation, opti
 const post = (path, body, operation, options) => api("POST", path, body, operation, options);
 const del = (path, operation, options) => api("DELETE", path, null, operation, options);
 
-// Quest task selection and status
+// การเลือกงานเควสต์และสถานะ
 
 function pickTask(quest) {
   const tasks = taskMap(quest);
@@ -721,29 +719,29 @@ function entryIsCurrent(entry) {
 
 function questStatusLabel(quest) {
   const status = userStatus(quest);
-  if (status.claimed_at) return "Claimed";
-  if (status.completed_at) return "Ready to claim";
-  if (expiryMs(quest) < Date.now()) return "Expired";
-  return status.enrolled_at ? "In progress" : "Not accepted";
+  if (status.claimed_at) return "รับแล้ว";
+  if (status.completed_at) return "พร้อมรับรางวัล";
+  if (expiryMs(quest) < Date.now()) return "หมดอายุแล้ว";
+  return status.enrolled_at ? "กำลังดำเนินการ" : "ยังไม่รับ";
 }
 
 function skipReason(quest, picked, manual) {
   const status = userStatus(quest);
   const reason = (code, text) => ({ code, text });
 
-  if (status.claimed_at) return reason("claimed", "already claimed");
-  if (status.completed_at) return reason("completed", "ready to claim");
-  if (expiryMs(quest) < Date.now()) return reason("expired", "quest has expired");
-  if (getIgnored().includes(questId(quest))) return reason("ignored", "skipped by you");
-  if (!picked) return reason("unsupported", "no supported task was found");
-  if (picked.kind === "unsupported") return reason("unsupported", `unsupported task (${picked.name})`);
-  if (safeNumber(picked.target, 0) <= 0) return reason("unsupported", "task target is missing or invalid");
-  if (picked.kind === "stream") return reason("stream", "stream quest: use a real Go Live session with a viewer");
-  if (!manual && !rewardAllowed(quest)) return reason("filtered", "reward type filtered in settings");
+  if (status.claimed_at) return reason("claimed", "รับแล้ว");
+  if (status.completed_at) return reason("completed", "พร้อมรับรางวัล");
+  if (expiryMs(quest) < Date.now()) return reason("expired", "เควสต์หมดอายุแล้ว");
+  if (getIgnored().includes(questId(quest))) return reason("ignored", "ข้ามโดยคุณ");
+  if (!picked) return reason("unsupported", "ไม่พบงานที่รองรับ");
+  if (picked.kind === "unsupported") return reason("unsupported", `งานที่ไม่รองรับ (${picked.name})`);
+  if (safeNumber(picked.target, 0) <= 0) return reason("unsupported", "เป้าหมายงานหายไปหรือไม่ถูกต้อง");
+  if (picked.kind === "stream") return reason("stream", "เควสต์สตรีม: ใช้เซสชัน Go Live จริงที่มีผู้ชม");
+  if (!manual && !rewardAllowed(quest)) return reason("filtered", "ประเภทรางวัลถูกกรองในการตั้งค่า");
   if (!Array.isArray(S.types) || !S.types.includes(picked.kind)) {
-    return reason("typeOff", `enable ${TYPE_SETTING[picked.kind] || "this task type"} in Quest types`);
+    return reason("typeOff", `เปิด ${TYPE_SETTING[picked.kind] || "ประเภทงานนี้"} ในประเภทเควสต์`);
   }
-  if (!status.enrolled_at && !S.autoEnroll && !manual) return reason("notAccepted", "not accepted yet");
+  if (!status.enrolled_at && !S.autoEnroll && !manual) return reason("notAccepted", "ยังไม่ได้รับ");
   return null;
 }
 
@@ -778,7 +776,7 @@ function makeEntry(quest, picked, reason, previous, manual) {
   };
 }
 
-// Sorting and queue
+// การจัดเรียงและคิว
 
 function sortQueue() {
   queue = Array.from(new Set(queue)).filter(id => {
@@ -822,7 +820,7 @@ function pauseQueuedForManualMode() {
     if (entry && entry.state === "queued" && !entry.manual) {
       entry.state = "skipped";
       entry.reason = "start";
-      entry.error = "ready to start manually";
+      entry.error = "พร้อมเริ่มด้วยตนเอง";
     }
   }
   queue = queue.filter(id => entries.get(id) && entries.get(id).state === "queued");
@@ -830,7 +828,7 @@ function pauseQueuedForManualMode() {
   redraw();
 }
 
-// Ingesting a quest snapshot
+// การนำเข้าสแนปช็อตเควสต์
 
 function ingest(quests, options = {}) {
   if (!Array.isArray(quests)) return;
@@ -861,8 +859,8 @@ function ingest(quests, options = {}) {
       continue;
     }
 
-    // Never replace a live runner from a background refresh. Only update the
-    // latest Discord snapshot; the runner reads it again after each request.
+    // อย่าแทนที่ตัวทำงานที่กำลังทำงานอยู่จากการรีเฟรชพื้นหลัง อัปเดตเฉพาะ
+    // สแนปช็อตล่าสุดของ Discord ตัวทำงานจะอ่านอีกครั้งหลังแต่ละคำขอ
 
     if (previous && previous.state === "running" && entryIsCurrent(previous)) {
       previous.name = questName(quest);
@@ -889,12 +887,12 @@ function ingest(quests, options = {}) {
       } else {
         entry.state = "skipped";
         entry.reason = S.unlocked ? "start" : "locked";
-        entry.error = S.unlocked ? "ready to start" : "automation is locked";
+        entry.error = S.unlocked ? "พร้อมเริ่ม" : "ระบบอัตโนมัติถูกล็อก";
       }
     } else {
       removeFromQueue(id);
     }
-      }
+  }
 
   sortQueue();
   pump();
@@ -906,7 +904,7 @@ function reingest() {
   ingest(Array.from(latest.values()));
 }
 
-// Refresh and account changes
+// การรีเฟรชและการเปลี่ยนแปลงบัญชี
 
 function resetForAccount(nextUserId) {
   const nextId = String(nextUserId || "");
@@ -972,8 +970,8 @@ function reconcileMissingQuests(presentIds) {
     if (presentIds.has(id)) continue;
     const entry = entries.get(id);
 
-    // Do not discard a quest while its runner is in flight. All other missing
-    // entries are stale relative to the latest /quests/@me snapshot.
+    // อย่าทิ้งเควสต์ระหว่างที่ตัวทำงานยังดำเนินการอยู่ รายการที่หายไปอื่นๆ
+    // เป็นข้อมูลเก่าเมื่อเทียบกับสแนปช็อตล่าสุดของ /quests/@me
 
     if (entry && entry.state === "running" && entryIsCurrent(entry)) continue;
     if (entry && entry.state === "claimed" && S.showClaimed) continue;
@@ -1017,9 +1015,9 @@ async function performRefresh(operation, source, manual) {
         const oldStatus = userStatus(oldQuest);
         const newStatus = userStatus(quest);
         if (!oldQuest && !newStatus.completed_at && !newStatus.claimed_at) {
-          notify("New Discord quest", questName(quest));
+          notify("เควสต์ Discord ใหม่", questName(quest));
         } else if (oldQuest && !oldStatus.completed_at && newStatus.completed_at) {
-          notify("Quest ready to claim", questName(quest));
+          notify("เควสต์พร้อมรับรางวัล", questName(quest));
         }
       }
     }
@@ -1036,14 +1034,14 @@ async function performRefresh(operation, source, manual) {
     redraw();
 
     if (source === "manual" || source === "command") {
-      ui.toast(`Quest list refreshed: ${normalized.length} quests`);
+      ui.toast(`รีเฟรชรายการเควสต์แล้ว: ${normalized.length} เควสต์`);
     }
     return true;
   } catch (error) {
     if (operationIsLive(operation)) {
       log.warn(TAG, `quest refresh failed (${source})`, formatHttpError(error));
       if (source === "manual" || source === "command") {
-        ui.toast(`Quest refresh failed: ${formatHttpError(error)}`);
+        ui.toast(`รีเฟรชเควสต์ล้มเหลว: ${formatHttpError(error)}`);
       }
     }
     return false;
@@ -1056,7 +1054,7 @@ async function refreshQuests(source = "manual", options = {}) {
   if (halted) return false;
   const ready = await syncAccount();
   if (!ready || !userId) {
-    if (source === "manual" || source === "command") ui.toast("Discord account is not ready yet. Try again after the client loads.");
+    if (source === "manual" || source === "command") ui.toast("บัญชี Discord ยังไม่พร้อม ลองอีกครั้งหลังไคลเอนต์โหลดเสร็จ");
     return false;
   }
 
@@ -1078,7 +1076,7 @@ async function refreshQuests(source = "manual", options = {}) {
   return scan.promise;
 }
 
-// Notifications
+// การแจ้งเตือน
 
 function notify(title, body) {
   if (!S.notifications || unloaded) return;
@@ -1099,7 +1097,7 @@ function say(title, body) {
   notify(title, body);
 }
 
-// Enrollment and claims
+// การลงทะเบียนและการรับรางวัล
 
 function trafficMetadata(quest) {
   return {
@@ -1127,7 +1125,7 @@ async function enrollQuest(quest, operation) {
   return result && result.enrolled_at ? result : user.enrolled_at ? user : user;
 }
 
-const CAPTCHA_HINT = "Discord requested a captcha. Open Discord's own Quests page and claim this reward there.";
+const CAPTCHA_HINT = "Discord ขอ captcha เปิดหน้าควบสต์ของ Discord เองแล้วรับรางวัลนี้ที่นั่น";
 
 async function fetchQuestSnapshot(operation) {
   const data = await get("/quests/@me", operation, { attempts: 2 });
@@ -1139,7 +1137,7 @@ async function claimQuest(quest, options = {}) {
   const id = questId(quest);
   if (!id) return "error";
   if (!S.unlocked) {
-    if (!options.quiet) ui.toast("Enable the risk acknowledgement before automated claims.");
+    if (!options.quiet) ui.toast("เปิดการยอมรับความเสี่ยงก่อนรับรางวัลอัตโนมัติ");
     return "locked";
   }
 
@@ -1207,25 +1205,25 @@ async function claimQuest(quest, options = {}) {
       bumpStats("claimed");
       bumpStats("orbs", orbAmount(quest));
       log.info(TAG, `claimed "${questName(quest)}"`);
-      if (!options.quiet) ui.toast(orbAmount(quest) ? `Claimed ${formatNumber(orbAmount(quest))} Orbs` : `Claimed ${questName(quest)}`);
+      if (!options.quiet) ui.toast(orbAmount(quest) ? `รับแล้ว ${formatNumber(orbAmount(quest))} Orbs` : `รับแล้ว ${questName(quest)}`);
       return "ok";
     }
 
     if (entry) entry.claimError = verificationUnavailable
-      ? "Claim request was sent, but status verification failed. Refresh before trying again."
-      : "Discord accepted the request but has not confirmed claimed status yet. Refresh before trying again.";
-    if (!options.quiet) say("Claim not confirmed", questName(quest));
+      ? "ส่งคำขอรับรางวัลแล้ว แต่ตรวจสอบสถานะล้มเหลว รีเฟรชก่อนลองอีกครั้ง"
+      : "Discord รับคำขอแล้วแต่ยังไม่ยืนยันสถานะการรับ รีเฟรชก่อนลองอีกครั้ง";
+    if (!options.quiet) say("ยังไม่ยืนยันการรับรางวัล", questName(quest));
     return "pending";
   } catch (error) {
     if (error instanceof Stopped) return "stopped";
     const body = asObject(error && error.body);
     const captcha = !!(body.captcha_key || body.captcha_sitekey);
-    const message = captcha ? CAPTCHA_HINT : `Couldn't claim: ${formatHttpError(error)}`;
+    const message = captcha ? CAPTCHA_HINT : `รับรางวัลไม่ได้: ${formatHttpError(error)}`;
     if (entry) entry.claimError = message;
 
     log.warn(TAG, `couldn't claim "${questName(quest)}"`, captcha ? "captcha required" : formatHttpError(error));
     if (!options.quiet) {
-      say(captcha ? "Claim on Discord's Quests page" : "Couldn't claim", captcha ? questName(quest) : `${questName(quest)}: ${formatHttpError(error)}`);
+      say(captcha ? "รับรางวัลในหน้าควบสต์ของ Discord" : "รับรางวัลไม่ได้", captcha ? questName(quest) : `${questName(quest)}: ${formatHttpError(error)}`);
     }
     return captcha ? "captcha" : "error";
   } finally {
@@ -1239,23 +1237,23 @@ function autoClaim(quest, entry) {
   const id = questId(quest);
   if (!id || claimJobs.has(`${userId}:${id}`) || !S.unlocked || !S.claim) return;
   claimQuest(quest, { quiet: true, operation: makeOperation() }).then(result => {
-    if (result === "captcha") say("Claim on Discord's Quests page", questName(quest));
+    if (result === "captcha") say("รับรางวัลในหน้าควบสต์ของ Discord", questName(quest));
   }).catch(error => log.warn(TAG, "automatic claim failed", String(error)));
 }
 
 async function claimBatch(quests, source = "board") {
-    if (!S.unlocked) {
-    ui.toast("Enable the risk acknowledgement before automated claims.");
+  if (!S.unlocked) {
+    ui.toast("เปิดการยอมรับความเสี่ยงก่อนรับรางวัลอัตโนมัติ");
     return;
   }
   if (activeClaimBatch) {
-    ui.toast("A claim batch is already running.");
+    ui.toast("กำลังดำเนินการรับรางวัลชุดอื่นอยู่");
     return;
   }
 
   const valid = quests.filter(quest => quest && userStatus(quest).completed_at && !userStatus(quest).claimed_at);
   if (!valid.length) {
-    ui.toast("There are no completed, unclaimed quests to claim.");
+    ui.toast("ไม่มีเควสต์ที่เสร็จแล้วและยังไม่รับรางวัลให้รับ");
     return;
   }
 
@@ -1264,7 +1262,7 @@ async function claimBatch(quests, source = "board") {
 
   const operation = makeOperation();
   activeClaimBatch = operation;
-  ui.toast(valid.length > 1 ? `Claiming ${valid.length} quests…` : `Claiming ${questName(valid[0])}…`);
+  ui.toast(valid.length > 1 ? `กำลังรับ ${valid.length} เควสต์…` : `กำลังรับ ${questName(valid[0])}…`);
 
   const results = [];
   try {
@@ -1284,24 +1282,24 @@ async function claimBatch(quests, source = "board") {
   const pending = results.filter(result => result === "pending").length;
 
   if (!operationIsLive(operation)) {
-    ui.toast("Claim batch stopped because automation was locked or the active account changed.");
+    ui.toast("การรับรางวัลหยุดเพราะระบบอัตโนมัติถูกล็อกหรือบัญชีเปลี่ยน");
     return;
   }
 
   if (ok === valid.length) {
     const total = valid.reduce((sum, quest, index) => sum + (results[index] === "ok" ? orbAmount(quest) : 0), 0);
-    ui.toast(total ? `Claimed ${formatNumber(total)} Orbs` : `Claimed ${ok} quests`);
+    ui.toast(total ? `รับแล้ว ${formatNumber(total)} Orbs` : `รับแล้ว ${ok} เควสต์`);
   } else if (captcha) {
-    say("Claim on Discord's Quests page", `Discord requested a captcha for ${captcha} quest${captcha === 1 ? "" : "s"}. Claim those in Discord.`);
+    say("รับรางวัลในหน้าควบสต์ของ Discord", `Discord ขอ captcha สำหรับ ${captcha} เควสต์ รับรางวัลเหล่านั้นใน Discord`);
   } else {
-    say("Some claims need attention", `${ok} claimed · ${pending} pending confirmation · ${valid.length - ok - pending} failed`);
+    say("การรับรางวัลบางรายการต้องตรวจสอบ", `รับแล้ว ${ok} · รอการยืนยัน ${pending} · ล้มเหลว ${valid.length - ok - pending}`);
   }
 
   await refreshQuests("verification");
   if (source === "board" && captcha === 0) openBoard();
 }
 
-// Quest progress runners
+// ตัวทำงานความคืบหน้าเควสต์
 
 async function runVideo(quest, entry) {
   const enrolledAt = Date.parse(userStatus(quest).enrolled_at || "") || Date.now();
@@ -1352,10 +1350,10 @@ const STALL_MS = 3 * 60 * 1000;
 function stallReason(entry) {
   if (entry.kind === "play") {
     return phoenix.platform === "windows"
-      ? "Discord isn't counting this game's heartbeats. It may want the game actually running."
-      : "Discord isn't counting game heartbeats from this device. Game quests generally only count on Discord for Windows, with the game running.";
+      ? "Discord ไม่นับ heartbeat ของเกมนี้ อาจต้องการให้เกมกำลังทำงานจริง"
+      : "Discord ไม่นับ heartbeat ของเกมจากอุปกรณ์นี้ เควสต์เกมมักนับเฉพาะบน Discord สำหรับ Windows และต้องมีเกมทำงานอยู่";
   }
-  return "Discord isn't counting this activity's heartbeats.";
+  return "Discord ไม่นับ heartbeat ของกิจกรรมนี้";
 }
 
 async function runHeartbeat(quest, entry, extra) {
@@ -1391,7 +1389,7 @@ async function runHeartbeat(quest, entry, extra) {
           terminal: true,
         }, entry, { attempts: 1, retryNetwork: true, retryServerErrors: true });
       } catch (_) {
-        // Best-effort terminal heartbeat before stopping a stalled quest.
+        // ส่ง heartbeat สุดท้ายแบบพยายามเต็มที่ก่อนหยุดเควสต์ที่ค้าง
       }
       throw new Permanent(stallReason(entry));
     }
@@ -1417,14 +1415,14 @@ async function activityStreamKey(operation) {
   const channels = await get("/users/@me/channels", operation, { attempts: 3 });
   if (!Array.isArray(channels)) throw new Permanent("Discord did not return the DM list");
   const dm = channels.find(channel => channel && channel.id && (channel.type === 1 || channel.type === 3));
-  if (!dm) throw new Permanent("this activity task needs at least one existing DM");
+  if (!dm) throw new Permanent("งานกิจกรรมนี้ต้องมี DM อย่างน้อยหนึ่งรายการ");
   return `call:${dm.id}:1`;
 }
 
 async function activityFetch(appId, path, body, headers, operation) {
   await checkOperation(operation);
   if (!SNOWFLAKE.test(String(appId)) || !ACTIVITY_PATHS.has(path)) {
-    throw new Permanent("refusing an unexpected activity URL");
+    throw new Permanent("ปฏิเสธ URL กิจกรรมที่ไม่คาดคิด");
   }
 
   const url = `https://${appId}.discordsays.com${path}`;
@@ -1475,9 +1473,8 @@ async function runAchievement(quest, entry) {
 
     const scope = encodeURIComponent("identify applications.entitlements");
 
-    // Set this before sending: if the connection drops after Discord creates
-    // the grant but before the response reaches the plugin, finally still checks
-    // for and removes any new grant for this application.
+    // กำหนดก่อนส่ง: หากการเชื่อมต่อหลุดหลัง Discord สร้างสิทธิ์
+    // แต่ก่อนที่การตอบกลับจะถึงปลั๊กอิน finally จะยังตรวจและลบสิทธิ์ใหม่ของแอปนี้
 
     cleanupRequired = true;
     const authorize = await post(
@@ -1489,11 +1486,11 @@ async function runAchievement(quest, entry) {
 
     const location = String(asObject(authorize).location || "");
 
-    // The OAuth authorize call may already have created a grant. Cleanup is
-    // required even when the activity server subsequently rejects the code.
+    // การเรียก OAuth authorize อาจสร้างสิทธิ์แล้ว การล้างข้อมูลจึงจำเป็น
+    // แม้เซิร์ฟเวอร์กิจกรรมจะปฏิเสธโค้ดในภายหลัง
 
     const match = /[?&]code=([^&#]+)/.exec(location);
-        if (!match) throw new Error("Discord did not return an authorization code");
+    if (!match) throw new Error("Discord did not return an authorization code");
 
     let code;
     try { code = decodeURIComponent(match[1]); }
@@ -1509,7 +1506,7 @@ async function runAchievement(quest, entry) {
     } catch (error) {
       if (error instanceof Stopped) throw error;
       if (error && error.status === 403 && asObject(error.body).code === 50165) {
-        throw new Permanent("the activity is age-gated or no longer available");
+        throw new Permanent("กิจกรรมนี้จำกัดอายุหรือไม่พร้อมใช้งานแล้ว");
       }
       log.warn(TAG, `activity ${appId} did not provide a proxy ticket`, formatHttpError(error));
     }
@@ -1555,15 +1552,14 @@ async function runAchievement(quest, entry) {
     return true;
   } finally {
 
-    // Revoke only grants created by this run, and only while the same account
-    // and account generation are still active. If the account changed, do not
-    // risk deleting a grant from another signed-in account.
+    // เพิกถอนเฉพาะสิทธิ์ที่สร้างโดยการทำงานนี้ และเฉพาะเมื่อบัญชีและรุ่นบัญชี
+    // ยังเหมือนเดิม หากบัญชีเปลี่ยน อย่าเสี่ยงลบสิทธิ์ของบัญชีอื่นที่ลงชื่อเข้าใช้อยู่
 
     if (cleanupRequired) {
       const sameAccount = userId === ownerId && (generation === ownerGeneration || unloaded);
       if (!sameAccount) {
         log.warn(TAG, `account changed before activity authorization cleanup for ${appId}; check Discord Authorized Apps on the original account`);
-        say("Check Authorized Apps", "The account changed before Questify could remove a temporary activity authorization.");
+        say("ตรวจสอบ Authorized Apps", "บัญชีเปลี่ยนก่อน Questify จะลบสิทธิ์กิจกรรมชั่วคราวได้");
       } else {
         const cleanupOperation = {
           generation,
@@ -1587,14 +1583,14 @@ async function runAchievement(quest, entry) {
           }
         } catch (error) {
           log.error(TAG, `could not remove temporary authorization for app ${appId}; check Settings → Authorized Apps`, formatHttpError(error));
-          say("Remove an authorized app", `Questify could not clean up after ${questName(quest)}. Check Discord Settings → Authorized Apps.`);
+          say("ลบแอปที่อนุญาต", `Questify ล้างข้อมูลหลัง ${questName(quest)} ไม่สำเร็จ ตรวจสอบ Discord Settings → Authorized Apps`);
         }
       }
     }
   }
 }
 
-// Completion verification and runner lifecycle
+// การยืนยันความสำเร็จและวงจรชีวิตตัวทำงาน
 
 async function verifyQuestCompletion(entry) {
   const snapshot = await fetchQuestSnapshot(entry);
@@ -1645,7 +1641,7 @@ async function runQuest(entry) {
     if (!userStatus(quest).enrolled_at) {
       if (Date.now() < blockedUntil) {
         entry.state = "waiting";
-        entry.error = `Discord temporarily blocked quest enrollment for ${formatDuration((blockedUntil - Date.now()) / 1000)}`;
+        entry.error = `Discord บล็อกการลงทะเบียนเควสต์ชั่วคราวอีก ${formatDuration((blockedUntil - Date.now()) / 1000)}`;
         return;
       }
 
@@ -1689,8 +1685,8 @@ async function runQuest(entry) {
 
     if (!operationIsLive(entry)) throw new Stopped();
 
-    // Do not invent completed_at locally. A runner response is only a signal to
-    // check the account's actual quest status before offering or claiming it.
+    // อย่าสร้าง completed_at ขึ้นมาเอง การตอบกลับจากตัวทำงานเป็นเพียงสัญญาณ
+    // ให้ตรวจสอบสถานะเควสต์จริงของบัญชีก่อนเสนอหรือรับรางวัล
 
     let confirmed = await safelyVerifyQuestCompletion(entry);
     if (!confirmed && runnerReportedComplete) {
@@ -1704,7 +1700,7 @@ async function runQuest(entry) {
       entry.error = null;
       bumpStats("completed");
       log.info(TAG, `Discord confirmed completion of "${entry.name}"`);
-      say("Quest completed", `${entry.name}${rewardLine(latest.get(entry.id)) ? ` · ${rewardLine(latest.get(entry.id))}` : ""}`);
+      say("เควสต์เสร็จสมบูรณ์", `${entry.name}${rewardLine(latest.get(entry.id)) ? ` · ${rewardLine(latest.get(entry.id))}` : ""}`);
 
       if (entry.state === "completed" && S.claim) {
         entry.claimTried = true;
@@ -1714,26 +1710,26 @@ async function runQuest(entry) {
       entry.state = "failed";
       entry.permanent = true;
       entry.failedAt = Date.now();
-      entry.error = "Discord didn't count it after the activity server accepted progress. Use Retry to run it again manually.";
+      entry.error = "Discord ไม่นับหลังเซิร์ฟเวอร์กิจกรรมยอมรับความคืบหน้า ใช้ Retry เพื่อลองใหม่ด้วยตนเอง";
       log.warn(TAG, `Discord did not credit activity achievement "${entry.name}" after two verification checks`);
-      say("Discord didn't credit the quest", entry.name);
+      say("Discord ไม่ให้เครดิตเควสต์", entry.name);
     } else {
       entry.state = "waiting";
-      entry.error = "Progress was submitted, but Discord has not confirmed completion yet. Refresh later.";
+      entry.error = "ส่งความคืบหน้าแล้ว แต่ Discord ยังไม่ยืนยันความเสร็จสิ้น รีเฟรชภายหลัง";
       log.warn(TAG, `completion of "${entry.name}" is not confirmed by Discord`);
-      say("Completion not confirmed", entry.name);
+      say("ยังไม่ยืนยันความเสร็จสิ้น", entry.name);
     }
   } catch (error) {
     if (error instanceof Stopped) {
       if (entry.state === "running") entry.state = "stopped";
-      if (!entry.error) entry.error = "stopped";
+      if (!entry.error) entry.error = "หยุดแล้ว";
     } else {
       entry.state = "failed";
       entry.permanent = error instanceof Permanent;
       entry.failedAt = Date.now();
       entry.error = formatHttpError(error);
       log.error(TAG, `quest "${entry.name}" failed`, entry.error);
-      say("Quest failed", `${entry.name}: ${entry.error}`);
+      say("เควสต์ล้มเหลว", `${entry.name}: ${entry.error}`);
     }
   } finally {
     if (activeRun === entry) activeRun = null;
@@ -1756,7 +1752,7 @@ function pump() {
     if (!entry.manual && !S.autoComplete) {
       entry.state = "skipped";
       entry.reason = "start";
-      entry.error = "ready to start manually";
+      entry.error = "พร้อมเริ่มด้วยตนเอง";
       continue;
     }
 
@@ -1777,15 +1773,15 @@ function stopEntry(entry, message) {
   if (entry.state === "running" || entry.state === "queued") {
     entry.cancelled = true;
     entry.state = "stopped";
-    entry.error = message || "stopped";
+    entry.error = message || "หยุดแล้ว";
     removeFromQueue(entry.id);
   }
 }
 
 function stopAll(reason) {
-  if (activeRun) stopEntry(activeRun, reason || "stopped");
+  if (activeRun) stopEntry(activeRun, reason || "หยุดแล้ว");
   for (const entry of entries.values()) {
-    if (entry.state === "queued" || entry.state === "running") stopEntry(entry, reason || "stopped");
+    if (entry.state === "queued" || entry.state === "running") stopEntry(entry, reason || "หยุดแล้ว");
   }
   if (activeClaimBatch) activeClaimBatch.cancelled = true;
   queue = [];
@@ -1796,18 +1792,18 @@ function stopAll(reason) {
 function startQuest(id) {
   resume();
   if (!S.unlocked) {
-    ui.toast("Enable the risk acknowledgement before starting quests.");
+    ui.toast("เปิดการยอมรับความเสี่ยงก่อนเริ่มเควสต์");
     return false;
   }
 
   const quest = latest.get(String(id));
   if (!quest) {
-    ui.toast("Quest not found. Refresh the quest list first.");
+    ui.toast("ไม่พบเควสต์ รีเฟรชรายการเควสต์ก่อน");
     return false;
   }
 
   if (userStatus(quest).completed_at || userStatus(quest).claimed_at) {
-    ui.toast("This quest is already completed or claimed.");
+    ui.toast("เควสต์นี้เสร็จสิ้นหรือรับรางวัลแล้ว");
     return false;
   }
 
@@ -1817,7 +1813,7 @@ function startQuest(id) {
   ingest([quest], { manual: true });
   const entry = entries.get(String(id));
   if (!entry || entry.state !== "queued" && entry.state !== "running") {
-    ui.toast(`${questName(quest)}: ${entry && entry.error ? entry.error : "cannot be started"}`);
+    ui.toast(`${questName(quest)}: ${entry && entry.error ? entry.error : "ไม่สามารถเริ่มได้"}`);
     return false;
   }
 
@@ -1836,10 +1832,10 @@ function skipQuest(id) {
 
   const entry = entries.get(key);
   if (entry) {
-    stopEntry(entry, "skipped by you");
+    stopEntry(entry, "ข้ามโดยคุณ");
     entry.state = "skipped";
     entry.reason = "ignored";
-    entry.error = "skipped by you";
+    entry.error = "ข้ามโดยคุณ";
   }
   refreshButtons(true);
   redraw();
@@ -1853,7 +1849,7 @@ function unskipQuest(id) {
   redraw();
 }
 
-// ETA and board grouping
+// ETA และการจัดกลุ่มกระดาน
 
 function estimate(entry) {
   if (entry.state === "running" && entry.eta !== null && entry.eta !== undefined) {
@@ -1878,7 +1874,7 @@ function byColumn() {
   const todo = [];
   const needs = [];
   const claimed = [];
-    for (const entry of entries.values()) {
+  for (const entry of entries.values()) {
     const quest = latest.get(entry.id);
     if (!quest) continue;
     const status = userStatus(quest);
@@ -1893,12 +1889,12 @@ function byColumn() {
       continue;
     }
 
-    // Expired quests are counted in the overview, but are not actionable and
-    // should not inflate the NEEDS YOU section.
+    // เควสต์ที่หมดอายุจะนับในภาพรวม แต่ไม่สามารถดำเนินการได้
+    // ไม่ควรทำให้ส่วน NEEDS YOU มีขนาดเกินจริง
 
     if (entry.state === "expired" || expiryMs(quest) < Date.now()) {
       entry.reason = "expired";
-      entry.error = "quest has expired";
+      entry.error = "เควสต์หมดอายุแล้ว";
       continue;
     }
 
@@ -1943,22 +1939,22 @@ function summaryCounts(quests) {
 
   for (const quest of quests) {
     const state = questStatusLabel(quest);
-    if (state === "Ready to claim") counts.ready++;
-    else if (state === "In progress") counts.inProgress++;
-    else if (state === "Not accepted") counts.notAccepted++;
-    else if (state === "Expired") counts.expired++;
-    else if (state === "Claimed") counts.claimed++;
-    if (state !== "Claimed") counts.orbs += orbAmount(quest);
+    if (state === "พร้อมรับรางวัล") counts.ready++;
+    else if (state === "กำลังดำเนินการ") counts.inProgress++;
+    else if (state === "ยังไม่รับ") counts.notAccepted++;
+    else if (state === "หมดอายุแล้ว") counts.expired++;
+    else if (state === "รับแล้ว") counts.claimed++;
+    if (state !== "รับแล้ว") counts.orbs += orbAmount(quest);
   }
   return counts;
 }
 
 function safeLastUpdated() {
-  if (!lastUpdated) return "Not refreshed yet";
+  if (!lastUpdated) return "ยังไม่ได้รีเฟรช";
   return `${new Date(lastUpdated).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
 
-// Header button and Now Playing panel
+// ปุ่มส่วนหัวและแผงกำลังเล่น
 
 function currentRunning() {
   return activeRun && activeRun.state === "running" ? activeRun : null;
@@ -1972,7 +1968,7 @@ function mountHeaderButton() {
   try {
     headerHandle = ui.addHeaderButton({
       icon: ICON,
-      label: "Quests",
+      label: "เควสต์",
       onPress() { openBoard(); },
     });
   } catch (error) {
@@ -1989,10 +1985,10 @@ function refreshButtons(force = false) {
   const running = currentRunning();
   const claimCount = byColumn().claim.length;
   const label = running
-    ? `Quests · ${progressPercent(running)}%`
+    ? `เควสต์ · ${progressPercent(running)}%`
     : claimCount
-      ? `Quests · ${claimCount} to claim`
-      : "Quests";
+      ? `เควสต์ · ${claimCount} รอรับ`
+      : "เควสต์";
 
   try {
     if (headerHandle) {
@@ -2027,15 +2023,15 @@ function paintNowPlaying(force = false) {
   const timed = running.task !== "ACHIEVEMENT_IN_ACTIVITY";
   const panel = {
     title: running.name,
-    subtitle: [rewardLine(quest), KIND_LABEL[running.kind], queuedCount ? `+${queuedCount} queued` : ""].filter(Boolean).join(" · "),
+    subtitle: [rewardLine(quest), KIND_LABEL[running.kind], queuedCount ? `+${queuedCount} ในคิว` : ""].filter(Boolean).join(" · "),
     progress: {
       value: progressPercent(running) / 100,
       start: timed ? clock(running.done) : `${progressPercent(running)}%`,
       end: running.eta !== null ? `-${clock(running.eta)}` : timed ? clock(running.target) : "",
     },
     buttons: [
-      { label: "Board", onPress() { openBoard(); } },
-      { label: "Stop", onPress() { stopEntry(running, "stopped by you"); refreshButtons(true); redraw(); } },
+      { label: "กระดาน", onPress() { openBoard(); } },
+      { label: "หยุด", onPress() { stopEntry(running, "หยุดโดยคุณ"); refreshButtons(true); redraw(); } },
     ],
   };
 
@@ -2047,7 +2043,7 @@ function paintNowPlaying(force = false) {
   }
 }
 
-// Board construction
+// การสร้างกระดาน
 
 function questProgressLabel(quest) {
   const tasks = taskMap(quest);
@@ -2066,9 +2062,9 @@ function questProgressLabel(quest) {
     found++;
   }
 
-  if (!found || total <= 0) return "Progress unavailable";
+  if (!found || total <= 0) return "ไม่มีความคืบหน้า";
   const percent = Math.min(100, Math.floor((done / total) * 100));
-  return `Progress ${formatNumber(done)} / ${formatNumber(total)} (${percent}%)`;
+  return `ความคืบหน้า ${formatNumber(done)} / ${formatNumber(total)} (${percent}%)`;
 }
 
 function entryText(entry, position) {
@@ -2078,22 +2074,22 @@ function entryText(entry, position) {
 
   switch (entry.state) {
     case "running":
-      statusLine = `${progressBar(entry)} ${progressPercent(entry)}%${entry.eta !== null ? ` · ${formatDuration(entry.eta)} left` : ""}`;
+      statusLine = `${progressBar(entry)} ${progressPercent(entry)}%${entry.eta !== null ? ` · เหลือ ${formatDuration(entry.eta)}` : ""}`;
       break;
     case "queued":
-      statusLine = `${position === 1 ? "Up next" : `#${position} in queue`} · ~${formatDuration(estimate(entry))}`;
+      statusLine = `${position === 1 ? "คิวถัดไป" : `#${position} ในคิว`} · ~${formatDuration(estimate(entry))}`;
       break;
     case "waiting":
-      statusLine = `Waiting: ${entry.error || "waiting for Discord"}`;
+      statusLine = `รอ: ${entry.error || "รอ Discord"}`;
       break;
     case "stopped":
-      statusLine = `Stopped at ${progressPercent(entry)}% · ~${formatDuration(estimate(entry))} remaining`;
+      statusLine = `หยุดที่ ${progressPercent(entry)}% · เหลือ ~${formatDuration(estimate(entry))}`;
       break;
     case "failed":
-      statusLine = `Failed: ${entry.error || "unknown error"}`;
+      statusLine = `ล้มเหลว: ${entry.error || "ข้อผิดพลาดไม่ทราบสาเหตุ"}`;
       break;
-          default:
-      statusLine = entry.error || entry.reason || "Ready to start";
+    default:
+      statusLine = entry.error || entry.reason || "พร้อมเริ่ม";
   }
 
   return `${top}\n${statusLine}`;
@@ -2108,29 +2104,29 @@ function boardSections() {
   const queueOrbs = grouped.todo.reduce((sum, entry) => sum + orbAmount(latest.get(entry.id)), 0);
   const eta = etaAll(grouped.todo);
   const lines = [
-    `List order: ${sortLabel()}`,
-    `🎁 ${grouped.claim.length} ready to claim · ⚡ ${grouped.todo.length} queued or active · ✋ ${grouped.needs.length} need attention`,
-    `All quests: ${counts.total} · In progress: ${counts.inProgress} · Not accepted: ${counts.notAccepted} · Expired: ${counts.expired}`,
-    `🔮 ${formatNumber(counts.orbs)} unclaimed Orb rewards · Last refresh: ${safeLastUpdated()}`,
+    `ลำดับรายการ: ${sortLabel()}`,
+    `🎁 ${grouped.claim.length} พร้อมรับ · ⚡ ${grouped.todo.length} ในคิวหรือกำลังทำงาน · ✋ ${grouped.needs.length} ต้องการความสนใจ`,
+    `เควสต์ทั้งหมด: ${counts.total} · กำลังดำเนินการ: ${counts.inProgress} · ยังไม่รับ: ${counts.notAccepted} · หมดอายุ: ${counts.expired}`,
+    `🔮 ${formatNumber(counts.orbs)} รางวัล Orb ที่ยังไม่รับ · รีเฟรชล่าสุด: ${safeLastUpdated()}`,
   ];
 
-  if (!S.unlocked) lines.push("🔒 Automation locked — tracking and sorting remain available.");
+  if (!S.unlocked) lines.push("🔒 ระบบอัตโนมัติถูกล็อก — การติดตามและการจัดเรียงยังใช้งานได้");
   if (halted) lines.push(`⛔ ${halted}`);
-  else if (!S.autoComplete) lines.push("✋ Manual mode — press Start on a quest to queue it.");
-  if (eta > 0) lines.push(`⏱️ Estimated remaining queue time: ${formatDuration(eta)}`);
-  if (blockedUntil > Date.now()) lines.push(`⏳ Enrollment temporarily blocked for ${formatDuration((blockedUntil - Date.now()) / 1000)}`);
+  else if (!S.autoComplete) lines.push("✋ โหมดแมนนวล — กด Start ที่เควสต์เพื่อเพิ่มเข้าคิว");
+  if (eta > 0) lines.push(`⏱️ เวลาคิวที่เหลือโดยประมาณ: ${formatDuration(eta)}`);
+  if (blockedUntil > Date.now()) lines.push(`⏳ การลงทะเบียนถูกบล็อกชั่วคราวอีก ${formatDuration((blockedUntil - Date.now()) / 1000)}`);
   if (stats.completed || stats.claimed || stats.orbs) {
-    lines.push(`🏆 This account: ${stats.completed} completed · ${stats.claimed} claimed · ${formatNumber(stats.orbs)} Orbs claimed`);
+    lines.push(`🏆 บัญชีนี้: เสร็จ ${stats.completed} · รับแล้ว ${stats.claimed} · รับไป ${formatNumber(stats.orbs)} Orbs`);
   }
 
   const sections = [
-    { type: "text", title: queueOrbs + claimOrbs > 0 ? `🔮 ${formatNumber(queueOrbs + claimOrbs)} Orbs in tracked quests` : "Quest overview", text: lines.join("\n") },
+    { type: "text", title: queueOrbs + claimOrbs > 0 ? `🔮 ${formatNumber(queueOrbs + claimOrbs)} Orbs ในเควสต์ที่ติดตาม` : "ภาพรวมเควสต์", text: lines.join("\n") },
     {
       type: "buttons",
       buttons: [
-        { label: "Refresh", onPress() { resume(); refreshQuests("manual"); } },
-        ...(grouped.claim.length && S.unlocked ? [{ label: `Claim all (${grouped.claim.length})`, onPress() { claimBatch(grouped.claim.map(entry => latest.get(entry.id)).filter(Boolean)); } }] : []),
-        ...(grouped.todo.some(entry => entry.state === "running" || entry.state === "queued") ? [{ label: "Stop all", danger: true, onPress() { stopAll("stopped from board"); } }] : []),
+        { label: "รีเฟรช", onPress() { resume(); refreshQuests("manual"); } },
+        ...(grouped.claim.length && S.unlocked ? [{ label: `รับทั้งหมด (${grouped.claim.length})`, onPress() { claimBatch(grouped.claim.map(entry => latest.get(entry.id)).filter(Boolean)); } }] : []),
+        ...(grouped.todo.some(entry => entry.state === "running" || entry.state === "queued") ? [{ label: "หยุดทั้งหมด", danger: true, onPress() { stopAll("หยุดจากกระดาน"); } }] : []),
       ],
     },
   ];
@@ -2138,8 +2134,8 @@ function boardSections() {
   if (!entries.size) {
     sections.push({
       type: "text",
-      title: "Nothing loaded yet",
-      text: "Press Refresh to load quests. Progress automation remains disabled until you acknowledge the account risk in settings.",
+      title: "ยังไม่มีข้อมูลโหลด",
+      text: "กดรีเฟรชเพื่อโหลดเควสต์ ระบบอัตโนมัติด้านความคืบหน้ายังปิดอยู่จนกว่าคุณจะยอมรับความเสี่ยงของบัญชีในการตั้งค่า",
     });
     return sections;
   }
@@ -2147,8 +2143,8 @@ function boardSections() {
   if (grouped.claim.length) {
     sections.push({
       type: "text",
-      title: `🎁 READY TO CLAIM · ${grouped.claim.length}`,
-      text: claimOrbs ? `${formatNumber(claimOrbs)} Orbs waiting` : "Rewards waiting",
+      title: `🎁 พร้อมรับรางวัล · ${grouped.claim.length}`,
+      text: claimOrbs ? `${formatNumber(claimOrbs)} Orbs รออยู่` : "รางวัลรอรับ",
     });
 
     for (const entry of grouped.claim.slice(0, MAX_BOARD_QUESTS)) {
@@ -2156,26 +2152,26 @@ function boardSections() {
       sections.push({
         type: "text",
         title: `✅ ${entry.name}`,
-        text: [rewardLine(quest) || "Reward details unavailable", entry.claimError ? `⚠️ ${entry.claimError}` : "", formatElapsedLabel(quest)].filter(Boolean).join("\n"),
+        text: [rewardLine(quest) || "ไม่มีข้อมูลรางวัล", entry.claimError ? `⚠️ ${entry.claimError}` : "", formatElapsedLabel(quest)].filter(Boolean).join("\n"),
       });
       if (S.unlocked) {
         sections.push({
           type: "buttons",
           buttons: [{
-            label: entry.claimError ? "Try claim again" : "Claim",
+            label: entry.claimError ? "ลองรับอีกครั้ง" : "รับ",
             onPress() { claimBatch([quest]); },
           }],
         });
       } else {
-        sections.push({ type: "text", text: "Claim this reward in Discord, or enable automation to use Questify's claim action." });
+        sections.push({ type: "text", text: "รับรางวัลนี้ใน Discord หรือเปิดระบบอัตโนมัติเพื่อใช้การรับรางวัลของ Questify" });
       }
     }
   }
 
   sections.push({
     type: "text",
-    title: `⚡ QUEUE · ${grouped.todo.length}`,
-    text: grouped.todo.length ? (queueOrbs ? `${formatNumber(queueOrbs)} Orbs among these quests` : "Eligible quests") : "No queued quests",
+    title: `⚡ คิว · ${grouped.todo.length}`,
+    text: grouped.todo.length ? (queueOrbs ? `${formatNumber(queueOrbs)} Orbs ในเควสต์เหล่านี้` : "เควสต์ที่เข้าเกณฑ์") : "ไม่มีเควสต์ในคิว",
   });
 
   let position = 0;
@@ -2184,13 +2180,13 @@ function boardSections() {
     const buttons = [];
 
     if (entry.state === "running" || entry.state === "queued") {
-      buttons.push({ label: "Stop", onPress() { stopEntry(entry, "stopped by you"); refreshButtons(true); redraw(); } });
+      buttons.push({ label: "หยุด", onPress() { stopEntry(entry, "หยุดโดยคุณ"); refreshButtons(true); redraw(); } });
     } else {
-      const label = entry.state === "failed" ? "Retry" : entry.reason === "notAccepted" ? "Accept & start" : "Start";
+      const label = entry.state === "failed" ? "ลองใหม่" : entry.reason === "notAccepted" ? "รับและเริ่ม" : "เริ่ม";
       buttons.push({ label, onPress() { startQuest(entry.id); } });
     }
 
-    buttons.push({ label: "Skip", danger: true, onPress() { skipQuest(entry.id); } });
+    buttons.push({ label: "ข้าม", danger: true, onPress() { skipQuest(entry.id); } });
     sections.push({ type: "text", title: `${CARD_ICON[entry.state] || "▫️"} ${entry.name}`, text: entryText(entry, position) });
     sections.push({ type: "buttons", buttons });
   }
@@ -2198,8 +2194,8 @@ function boardSections() {
   if (grouped.needs.length) {
     sections.push({
       type: "text",
-      title: `✋ NEEDS YOU · ${grouped.needs.length}`,
-      text: grouped.needs.slice(0, MAX_BOARD_QUESTS).map(entry => `${entry.name} — ${entry.error || entry.reason || "not eligible for automation"}`).join("\n"),
+      title: `✋ ต้องการคุณ · ${grouped.needs.length}`,
+      text: grouped.needs.slice(0, MAX_BOARD_QUESTS).map(entry => `${entry.name} — ${entry.error || entry.reason || "ไม่เข้าเกณฑ์ระบบอัตโนมัติ"}`).join("\n"),
     });
 
     const permanentFailures = grouped.needs.filter(
@@ -2210,7 +2206,7 @@ function boardSections() {
       sections.push({
         type: "buttons",
         buttons: permanentFailures.slice(0, 10).map(entry => ({
-          label: `Retry ${entry.name.length > 22
+          label: `ลองใหม่ ${entry.name.length > 22
             ? entry.name.slice(0, 21) + "…"
             : entry.name}`,
           onPress() {
@@ -2225,7 +2221,7 @@ function boardSections() {
       sections.push({
         type: "buttons",
         buttons: ignored.slice(0, 10).map(entry => ({
-          label: `Unskip ${entry.name.length > 22 ? entry.name.slice(0, 21) + "…" : entry.name}`,
+          label: `เลิกข้าม ${entry.name.length > 22 ? entry.name.slice(0, 21) + "…" : entry.name}`,
           onPress() { unskipQuest(entry.id); },
         })),
       });
@@ -2235,13 +2231,13 @@ function boardSections() {
   if (grouped.claimed.length) {
     sections.push({
       type: "text",
-      title: `☑️ CLAIMED · ${grouped.claimed.length}`,
-      text: grouped.claimed.slice(0, MAX_BOARD_QUESTS).map(entry => `${entry.name} — ${rewardLine(latest.get(entry.id)) || "Claimed"}`).join("\n"),
+      title: `☑️ รับแล้ว · ${grouped.claimed.length}`,
+      text: grouped.claimed.slice(0, MAX_BOARD_QUESTS).map(entry => `${entry.name} — ${rewardLine(latest.get(entry.id)) || "รับแล้ว"}`).join("\n"),
     });
   }
 
   if (quests.length > MAX_BOARD_QUESTS) {
-    sections.push({ type: "text", title: "Display limit", text: `Sorted before display. The board limits each section to ${MAX_BOARD_QUESTS} quests.` });
+    sections.push({ type: "text", title: "ขีดจำกัดการแสดงผล", text: `จัดเรียงก่อนแสดง กระดานจำกัดแต่ละส่วนไว้ที่ ${MAX_BOARD_QUESTS} เควสต์` });
   }
 
   return sections;
@@ -2265,7 +2261,7 @@ function openBoard() {
       ui.showSheet({ title: `Questify Completer ${VERSION}`, text: statusText() });
     } catch (fallbackError) {
       log.error(TAG, "could not open quest board", String(fallbackError));
-      ui.toast("The quest board is unavailable on this Phoenix build.");
+      ui.toast("กระดานเควสต์ไม่พร้อมใช้งานบน Phoenix build นี้");
     }
   }
 }
@@ -2282,40 +2278,40 @@ function statusText() {
   const eta = etaAll(grouped.todo);
   const lines = [
     `Questify Completer ${VERSION}`,
-    `Order: ${sortLabel()}`,
-    `Quests: ${counts.total} · Ready: ${grouped.claim.length} · Active/queued: ${grouped.todo.length} · Need attention: ${grouped.needs.length}`,
-    `Not accepted: ${counts.notAccepted} · Expired: ${counts.expired} · Claimed: ${counts.claimed}`,
-    `Unclaimed Orb rewards: ${formatNumber(counts.orbs)}`,
-    `Last refresh: ${safeLastUpdated()}`,
+    `ลำดับ: ${sortLabel()}`,
+    `เควสต์: ${counts.total} · พร้อม: ${grouped.claim.length} · ทำงาน/ในคิว: ${grouped.todo.length} · ต้องการความสนใจ: ${grouped.needs.length}`,
+    `ยังไม่รับ: ${counts.notAccepted} · หมดอายุ: ${counts.expired} · รับแล้ว: ${counts.claimed}`,
+    `รางวัล Orb ที่ยังไม่รับ: ${formatNumber(counts.orbs)}`,
+    `รีเฟรชล่าสุด: ${safeLastUpdated()}`,
   ];
-  if (!S.unlocked) lines.push("Automation: locked (tracking only)");
-  if (halted) lines.push(`Automation halted: ${halted}`);
-  if (blockedUntil > Date.now()) lines.push(`Enrollment lockout: ${formatDuration((blockedUntil - Date.now()) / 1000)} remaining`);
-  if (eta > 0) lines.push(`Queue ETA: ~${formatDuration(eta)}`);
+  if (!S.unlocked) lines.push("ระบบอัตโนมัติ: ล็อก (ติดตามเท่านั้น)");
+  if (halted) lines.push(`ระบบอัตโนมัติหยุด: ${halted}`);
+  if (blockedUntil > Date.now()) lines.push(`ล็อกการลงทะเบียน: เหลือ ${formatDuration((blockedUntil - Date.now()) / 1000)}`);
+  if (eta > 0) lines.push(`คิว ETA: ~${formatDuration(eta)}`);
   if (stats.completed || stats.claimed || stats.orbs) {
-    lines.push(`Account stats: ${stats.completed} completed · ${stats.claimed} claimed · ${formatNumber(stats.orbs)} Orbs`);
+    lines.push(`สถิติบัญชี: เสร็จ ${stats.completed} · รับแล้ว ${stats.claimed} · ${formatNumber(stats.orbs)} Orbs`);
   }
 
   for (const entry of grouped.claim.slice(0, 5)) {
-    lines.push(`🎁 ${entry.name} — ${rewardLine(latest.get(entry.id)) || "Ready to claim"}`);
+    lines.push(`🎁 ${entry.name} — ${rewardLine(latest.get(entry.id)) || "พร้อมรับ"}`);
   }
   for (const entry of grouped.todo.slice(0, 7)) {
     const detail = entry.state === "running"
-      ? `${progressPercent(entry)}% · ${entry.eta === null ? "calculating" : `${formatDuration(entry.eta)} left`}`
+      ? `${progressPercent(entry)}% · ${entry.eta === null ? "กำลังคำนวณ" : `เหลือ ${formatDuration(entry.eta)}`}`
       : entry.state === "queued"
-        ? `queued · ~${formatDuration(estimate(entry))}`
+        ? `ในคิว · ~${formatDuration(estimate(entry))}`
         : entry.error || entry.state;
     lines.push(`${CARD_ICON[entry.state] || "▫️"} ${entry.name} — ${detail}`);
   }
   for (const entry of grouped.needs.slice(0, 4)) {
-    lines.push(`✋ ${entry.name} — ${entry.error || entry.reason || "needs attention"}`);
+    lines.push(`✋ ${entry.name} — ${entry.error || entry.reason || "ต้องการความสนใจ"}`);
   }
-  if (quests.length > 16) lines.push(`…and ${quests.length - 16} more. Open /quests board for the full list.`);
-  if (!quests.length) lines.push("No quests loaded. Use /quests refresh.");
+  if (quests.length > 16) lines.push(`…และอีก ${quests.length - 16} เปิด /quests board สำหรับรายการเต็ม`);
+  if (!quests.length) lines.push("ยังไม่มีเควสต์ที่โหลด ใช้ /quests refresh");
   return lines.join("\n").slice(0, 1900);
 }
 
-// Commands
+// คำสั่ง
 
 function findQuest(input, pool) {
   const text = String(input ?? "").trim().toLowerCase();
@@ -2338,7 +2334,7 @@ function questAutocomplete(pool) {
 function questOption(pool) {
   return [{
     name: "quest",
-    description: "Quest name",
+    description: "ชื่อเควสต์",
     type: "text",
     required: true,
     autocomplete: questAutocomplete(pool),
@@ -2347,18 +2343,18 @@ function questOption(pool) {
 
 commandHandle = phoenix.commands.register({
   name: "quests",
-  description: "Questify Completer and Tracker",
+  description: "Questify Completer และตัวติดตาม",
   icon: ICON,
   subcommands: [
-    { name: "board", description: "Open the quest board" },
-    { name: "status", description: "Show quest status and Orb totals" },
-    { name: "refresh", description: "Refresh your quest list" },
-    { name: "run", description: "Refresh and queue eligible quests now" },
-    { name: "stop", description: "Stop active and queued automation" },
-    { name: "claim", description: "Claim all completed quests" },
-    { name: "start", description: "Start one quest now", options: questOption(() => Array.from(latest.values())) },
-    { name: "skip", description: "Skip one quest from automation", options: questOption(() => Array.from(latest.values())) },
-    { name: "unskip", description: "Allow a skipped quest again", options: questOption(() => getIgnored().map(id => latest.get(id) || { id })) },
+    { name: "board", description: "เปิดกระดานเควสต์" },
+    { name: "status", description: "แสดงสถานะเควสต์และยอดรวม Orb" },
+    { name: "refresh", description: "รีเฟรชรายการเควสต์" },
+    { name: "run", description: "รีเฟรชและเพิ่มเควสต์ที่เข้าเกณฑ์เข้าคิวทันที" },
+    { name: "stop", description: "หยุดระบบอัตโนมัติที่ทำงานและในคิว" },
+    { name: "claim", description: "รับเควสต์ที่เสร็จแล้วทั้งหมด" },
+    { name: "start", description: "เริ่มเควสต์เดียวทันที", options: questOption(() => Array.from(latest.values())) },
+    { name: "skip", description: "ข้ามเควสต์เดียวจากระบบอัตโนมัติ", options: questOption(() => Array.from(latest.values())) },
+    { name: "unskip", description: "อนุญาตให้ใช้เควสต์ที่ข้ามอีกครั้ง", options: questOption(() => getIgnored().map(id => latest.get(id) || { id })) },
   ],
   async execute(args, ctx) {
     const words = String(args ?? "").trim().split(/\s+/).filter(Boolean);
@@ -2375,47 +2371,48 @@ commandHandle = phoenix.commands.register({
       case "refresh": {
         resume();
         const ok = await refreshQuests("command");
-        return void ctx.reply(ok ? statusText() : "Could not refresh quests. Check the client log and try again.");
+        return void ctx.reply(ok ? statusText() : "รีเฟรชเควสต์ไม่ได้ ตรวจสอบบันทึกไคลเอนต์แล้วลองอีกครั้ง");
       }
 
       case "run": {
         resume();
-        if (!S.unlocked) return void ctx.reply("Automation is locked. Enable the risk acknowledgement in Questify settings first.");
+        if (!S.unlocked) return void ctx.reply("ระบบอัตโนมัติถูกล็อก เปิดการยอมรับความเสี่ยงในการตั้งค่า Questify ก่อน");
         const ok = await refreshQuests("command", { manual: true });
-        return void ctx.reply(ok ? statusText() : "Could not refresh quests. Try again after Discord has loaded.");
+        return void ctx.reply(ok ? statusText() : "รีเฟรชเควสต์ไม่ได้ ลองอีกครั้งหลัง Discord โหลดเสร็จ");
       }
 
       case "stop":
-        stopAll("stopped from /quests stop");
-        return void ctx.reply("Stopped active and queued quest automation.");
+        stopAll("หยุดจาก /quests stop");
+        return void ctx.reply("หยุดระบบอัตโนมัติของเควสต์ที่ทำงานและในคิวแล้ว");
 
       case "claim": {
-        if (!S.unlocked) return void ctx.reply("Automated claims are locked. Enable the risk acknowledgement in Questify settings first.");
+        if (!S.unlocked) return void ctx.reply("การรับรางวัลอัตโนมัติถูกล็อก เปิดการยอมรับความเสี่ยงในการตั้งค่า Questify ก่อน");
         const quests = byColumn().claim.map(entry => latest.get(entry.id)).filter(Boolean);
-        if (!quests.length) return void ctx.reply("No completed quests are waiting to be claimed.");
+        if (!quests.length) return void ctx.reply("ไม่มีเควสต์ที่เสร็จแล้วรอรับรางวัล");
         claimBatch(quests, "command");
-        return void ctx.reply(`Started claim attempts for ${quests.length} completed quest${quests.length === 1 ? "" : "s"}.`);
+        return void ctx.reply(`เริ่มพยายามรับรางวัลสำหรับ ${quests.length} เควสต์ที่เสร็จแล้ว`);
       }
 
       case "start": {
         const quest = findQuest(argument, all);
-        if (!quest) return void ctx.reply(`No quest matches “${safeText(argument)}”.`);
+        if (!quest) return void ctx.reply(`ไม่มีเควสต์ที่ตรงกับ “${safeText(argument)}”`);
         const started = startQuest(questId(quest));
-        return void ctx.reply(started ? `Queued **${questName(quest)}**.` : `Could not start **${questName(quest)}**. Check the quest board for the reason.`);
+        return void ctx.reply(started ? `เพิ่ม **${questName(quest)}** เข้าคิวแล้ว` : `เริ่ม **${questName(quest)}** ไม่ได้ ตรวจสอบเหตุผลในกระดานเควสต์`);
       }
 
       case "skip": {
         const quest = findQuest(argument, all);
-        if (!quest) return void ctx.reply(`No quest matches “${safeText(argument)}”.`);
+        if (!quest) return void ctx.reply(`ไม่มีเควสต์ที่ตรงกับ “${safeText(argument)}”`);
         skipQuest(questId(quest));
-        return void ctx.reply(`Skipping **${questName(quest)}** in automation.`);
+        return void ctx.reply(`ข้าม **${questName(quest)}** ในระบบอัตโนมัติ`);
       }
-            case "unskip": {
+
+      case "unskip": {
         const pool = getIgnored().map(id => latest.get(id) || { id });
         const quest = findQuest(argument, pool);
-        if (!quest) return void ctx.reply(`No skipped quest matches “${safeText(argument)}”.`);
+        if (!quest) return void ctx.reply(`ไม่มีเควสต์ที่ข้ามไว้ตรงกับ “${safeText(argument)}”`);
         unskipQuest(questId(quest));
-        return void ctx.reply(`**${questName(quest)}** may be queued again.`);
+        return void ctx.reply(`**${questName(quest)}** สามารถเข้าคิวได้อีกครั้ง`);
       }
 
       case "status":
@@ -2425,7 +2422,7 @@ commandHandle = phoenix.commands.register({
   },
 });
 
-// Background refresh and lifecycle
+// การรีเฟรชพื้นหลังและวงจรชีวิต
 
 function refreshIntervalMinutes() {
   const value = Math.round(safeNumber(S.scanEvery, 30));
@@ -2521,8 +2518,8 @@ restartBackground();
 
 (async () => {
 
-  // Allow the Discord client to establish its authenticated session before the
-  // first quest query. Retry briefly if the cache/session is not ready yet.
+  // รอให้ไคลเอนต์ Discord สร้างเซสชันที่ยืนยันตัวตนก่อนการสอบถามเควสต์ครั้งแรก
+  // ลองใหม่สั้นๆ หากแคช/เซสชันยังไม่พร้อม
 
   await phoenix.sleep(12000);
   if (unloaded) return;
