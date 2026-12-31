@@ -21,7 +21,7 @@
 "use strict";
 
 const VERSION = "3.2.0";
-const TAG = "[ทำภารกิจ-ดิสคอร์ด]";
+const TAG = "[questify-completer]";
 const ICON = "res://ic_mana_quests_missions";
 const MOBILE = phoenix.platform === "android" || phoenix.platform === "ios";
 const LOCATION = MOBILE ? 12 : 11;
